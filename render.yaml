@@ -10,11 +10,11 @@ services:
       - key: GEMINI_API_KEY
         sync: false
       - key: GEMINI_MODEL
-        value: gemini-4-hydrogen
+        value: gemini-3.5-flash-lite
       - key: GEMINI_THINKING_LEVEL
         value: minimal
       - key: GEMINI_TIMEOUT_SECONDS
-        value: "3.2"
+        value: "3.8"
       - key: MAX_OUTPUT_TOKENS
         value: "350"
       - key: MAX_TTS_CHARS
