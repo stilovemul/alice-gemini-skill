@@ -1,0 +1,21 @@
+services:
+  - type: web
+    name: alice-gemini-skill
+    runtime: python
+    plan: free
+    buildCommand: pip install -r requirements.txt
+    startCommand: uvicorn app.main:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /health
+    envVars:
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: GEMINI_MODEL
+        value: gemini-4-hydrogen
+      - key: GEMINI_THINKING_LEVEL
+        value: minimal
+      - key: GEMINI_TIMEOUT_SECONDS
+        value: "3.2"
+      - key: MAX_OUTPUT_TOKENS
+        value: "350"
+      - key: MAX_TTS_CHARS
+        value: "950"
