@@ -146,3 +146,24 @@ def test_timeout_returns_graceful_fallback() -> None:
     assert resp.status_code == 200
     assert "не успел ответить" in resp.json()["response"]["text"]
     assert resp.json()["response"]["end_session"] is False
+
+
+def test_repeat_and_reset_context_commands() -> None:
+    fake = FakeGeminiService(replies=["Первый ответ.", "Свежий ответ."])
+    app = create_app(Settings(gemini_api_key="test"), fake)
+    client = TestClient(app)
+
+    r1 = client.post("/alice", json=_alice_payload("Вопрос 1", session_id="s-cmd", is_new=True))
+    assert r1.json()["response"]["text"] == "Первый ответ."
+
+    r_rep = client.post("/alice", json=_alice_payload("повтори", session_id="s-cmd", is_new=False))
+    assert r_rep.json()["response"]["text"] == "Первый ответ."
+    assert len(fake.calls) == 1
+
+    r_rst = client.post("/alice", json=_alice_payload("новый диалог", session_id="s-cmd", is_new=False))
+    assert "сброшен" in r_rst.json()["response"]["text"].lower()
+
+    r2 = client.post("/alice", json=_alice_payload("Вопрос 2", session_id="s-cmd", is_new=False))
+    assert r2.json()["response"]["text"] == "Свежий ответ."
+    assert fake.calls[-1] == ("Вопрос 2", None)
+
