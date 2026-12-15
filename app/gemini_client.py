@@ -31,6 +31,11 @@ class GeminiService:
             self._client = genai.Client(api_key=self._settings.gemini_api_key)
         return self._client
 
+    def warmup(self) -> None:
+        """Pre-initialize the SDK client at startup if API key is present."""
+        if self._settings.gemini_api_key:
+            self._get_client()
+
     def _create_interaction_sync(
         self,
         prompt: str,
@@ -50,7 +55,15 @@ class GeminiService:
         if previous_interaction_id:
             kwargs["previous_interaction_id"] = previous_interaction_id
 
-        interaction = client.interactions.create(**kwargs)
+        try:
+            interaction = client.interactions.create(**kwargs)
+        except Exception:
+            if not previous_interaction_id:
+                raise
+            # Fallback to a fresh interaction if the previous_interaction_id expired/failed.
+            kwargs.pop("previous_interaction_id", None)
+            interaction = client.interactions.create(**kwargs)
+
         text = (interaction.output_text or "").strip()
         return GeminiReply(text=text, interaction_id=getattr(interaction, "id", None))
 
