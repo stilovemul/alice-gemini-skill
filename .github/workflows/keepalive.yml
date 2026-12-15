@@ -1,0 +1,15 @@
+name: Keep Render Alive
+
+
+on:
+  schedule:
+    - cron: "*/10 * * * *"
+  workflow_dispatch:
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Ping Render /health
+        run: |
+          curl -fsS --retry 2 --max-time 25 https://alice-gemini-skill-g68h.onrender.com/health
