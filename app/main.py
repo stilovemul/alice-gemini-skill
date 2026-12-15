@@ -1,6 +1,7 @@
 """FastAPI webhook for the Yandex Alice private Gemini skill."""
 
 import asyncio
+from contextlib import asynccontextmanager
 import logging
 from typing import Any, Dict, List, Optional
 
@@ -18,6 +19,24 @@ logging.basicConfig(level=logging.INFO)
 
 EXIT_COMMANDS = {"выход", "выйти", "хватит", "стоп", "пока", "закончить", "до свидания"}
 CONTINUE_COMMANDS = {"дальше", "продолжи", "продолжить", "еще", "ещё", "далее"}
+REPEAT_COMMANDS = {"повтори", "повторить", "повтори ответ", "скажи еще раз", "скажи ещё раз"}
+RESET_COMMANDS = {
+    "новый диалог",
+    "сначала",
+    "забудь",
+    "сбрось контекст",
+    "сбросить контекст",
+    "новая тема",
+}
+
+
+def _build_buttons(*, has_continuation: bool = False) -> List[Dict[str, Any]]:
+    buttons: List[Dict[str, Any]] = []
+    if has_continuation:
+        buttons.append({"title": "Дальше", "hide": True})
+    buttons.append({"title": "Новый диалог", "hide": True})
+    buttons.append({"title": "Хватит", "hide": True})
+    return buttons
 
 
 def _build_alice_response(
@@ -52,7 +71,17 @@ def create_app(
     service = gemini_service or GeminiService(cfg)
     store = SessionStore(ttl_seconds=cfg.session_ttl_seconds)
 
-    app = FastAPI(title="Alice Gemini Skill", version="1.0.0")
+    @asynccontextmanager
+    async def lifespan(_app: FastAPI):
+        warmup_fn = getattr(service, "warmup", None)
+        if callable(warmup_fn):
+            try:
+                warmup_fn()
+            except Exception as exc:
+                logger.warning("Gemini client warmup skipped: %s", exc)
+        yield
+
+    app = FastAPI(title="Alice Gemini Skill", version="1.1.0", lifespan=lifespan)
 
     @app.get("/")
     @app.get("/health")
@@ -77,10 +106,16 @@ def create_app(
         if is_new:
             state = store.reset(session_id)
             if not raw_utterance:
+                greeting = (
+                    "Привет! Я Джемини. Спроси меня о чём угодно, "
+                    "а чтобы начать новую тему, скажи «новый диалог»."
+                )
+                state.last_response = greeting
                 return JSONResponse(
                     _build_alice_response(
                         payload,
-                        "Привет! Я Джемини. Спроси меня о чём угодно, а чтобы выйти, скажи «хватит».",
+                        greeting,
+                        buttons=_build_buttons(),
                     )
                 )
         else:
@@ -93,19 +128,47 @@ def create_app(
                 _build_alice_response(payload, "До связи! Если что, зови.", end_session=True)
             )
 
-        # 4. Continuation of a long previous reply
+        # 4. Reset conversation context
+        if normalized in RESET_COMMANDS:
+            state = store.reset(session_id)
+            msg = "Контекст сброшен. Слушаю новый вопрос!"
+            state.last_response = msg
+            return JSONResponse(_build_alice_response(payload, msg, buttons=_build_buttons()))
+
+        # 5. Repeat last response without calling Gemini
+        if normalized in REPEAT_COMMANDS:
+            msg = state.last_response or "Я ещё ничего не отвечала. Задай вопрос!"
+            return JSONResponse(
+                _build_alice_response(
+                    payload,
+                    msg,
+                    buttons=_build_buttons(has_continuation=bool(state.pending_continuation)),
+                )
+            )
+
+        # 6. Continuation of a long previous reply
         if normalized in CONTINUE_COMMANDS and state.pending_continuation:
             chunk, remainder = split_for_alice(state.pending_continuation, cfg.max_tts_chars)
             state.pending_continuation = remainder
-            buttons = [{"title": "Дальше", "hide": True}] if remainder else None
-            return JSONResponse(_build_alice_response(payload, chunk, buttons=buttons))
+            state.last_response = chunk
+            return JSONResponse(
+                _build_alice_response(
+                    payload,
+                    chunk,
+                    buttons=_build_buttons(has_continuation=bool(remainder)),
+                )
+            )
 
         if not raw_utterance:
             return JSONResponse(
-                _build_alice_response(payload, "Я не расслышала вопрос. Повтори, пожалуйста.")
+                _build_alice_response(
+                    payload,
+                    "Я не расслышала вопрос. Повтори, пожалуйста.",
+                    buttons=_build_buttons(),
+                )
             )
 
-        # 5. Call Gemini API with strict timeout guard
+        # 7. Call Gemini API with strict timeout guard
         try:
             reply = await service.ask(
                 raw_utterance,
@@ -120,14 +183,21 @@ def create_app(
 
             chunk, remainder = split_for_alice(cleaned, cfg.max_tts_chars)
             state.pending_continuation = remainder
-            buttons = [{"title": "Дальше", "hide": True}] if remainder else None
-            return JSONResponse(_build_alice_response(payload, chunk, buttons=buttons))
+            state.last_response = chunk
+            return JSONResponse(
+                _build_alice_response(
+                    payload,
+                    chunk,
+                    buttons=_build_buttons(has_continuation=bool(remainder)),
+                )
+            )
         except asyncio.TimeoutError:
             logger.warning("Gemini API timeout after %.2fs", cfg.gemini_timeout_seconds)
             return JSONResponse(
                 _build_alice_response(
                     payload,
                     "Извини, я немного задумался и не успел ответить вовремя. Повтори вопрос, пожалуйста.",
+                    buttons=_build_buttons(),
                 )
             )
         except Exception as exc:
@@ -136,6 +206,7 @@ def create_app(
                 _build_alice_response(
                     payload,
                     "Произошла ошибка при обращении к Джемини. Попробуй ещё раз через пару секунд.",
+                    buttons=_build_buttons(),
                 )
             )
 
