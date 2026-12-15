@@ -7,10 +7,11 @@ from typing import Dict, Optional
 
 @dataclass
 class SessionState:
-    """Tracks Gemini interaction chain and pending long-response chunks."""
+    """Tracks Gemini interaction chain, last reply, and pending long-response chunks."""
 
     previous_interaction_id: Optional[str] = None
     pending_continuation: Optional[str] = None
+    last_response: Optional[str] = None
     updated_at: float = 0.0
 
 
