@@ -18,9 +18,9 @@ class Settings:
     """Runtime settings for the Alice Gemini webhook."""
 
     gemini_api_key: str
-    gemini_model: str = "gemini-4-hydrogen"
+    gemini_model: str = "gemini-3.5-flash-lite"
     gemini_thinking_level: str = "minimal"
-    gemini_timeout_seconds: float = 3.2
+    gemini_timeout_seconds: float = 3.8
     max_output_tokens: int = 350
     max_tts_chars: int = 950
     session_ttl_seconds: int = 1800
@@ -31,9 +31,10 @@ def load_settings() -> Settings:
     """Load settings from environment variables with safe defaults."""
     return Settings(
         gemini_api_key=os.getenv("GEMINI_API_KEY", "").strip(),
-        gemini_model=os.getenv("GEMINI_MODEL", "gemini-4-hydrogen").strip() or "gemini-4-hydrogen",
+        gemini_model=os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite").strip()
+        or "gemini-3.5-flash-lite",
         gemini_thinking_level=os.getenv("GEMINI_THINKING_LEVEL", "minimal").strip() or "minimal",
-        gemini_timeout_seconds=float(os.getenv("GEMINI_TIMEOUT_SECONDS", "3.2")),
+        gemini_timeout_seconds=float(os.getenv("GEMINI_TIMEOUT_SECONDS", "3.8")),
         max_output_tokens=int(os.getenv("MAX_OUTPUT_TOKENS", "350")),
         max_tts_chars=int(os.getenv("MAX_TTS_CHARS", "950")),
         session_ttl_seconds=int(os.getenv("SESSION_TTL_SECONDS", "1800")),
